@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## Unreleased
+
+### Fixed
+- The Alerts sensor no longer fails to update when the combined alert text is longer than Home Assistant's 255-character state limit. The state is shortened with an ellipsis; the full list stays in the `alerts` attribute.
+
 ## 0.4.1 - 2026-10-31
 
 ### Added
