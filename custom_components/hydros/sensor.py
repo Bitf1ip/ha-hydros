@@ -230,7 +230,10 @@ class HydrosAlertsSensor(HydrosEntity, SensorEntity):
     @property
     def native_value(self) -> str:
         state: DeviceState = self.coordinator.data
-        return state.alert_summary()
+        summary = state.alert_summary()
+        # HA rejects states longer than 255 characters; the full list stays
+        # in the ``alerts`` attribute.
+        return summary if len(summary) <= 255 else summary[:254] + "…"
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
