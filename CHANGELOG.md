@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## 0.4.2 - 2026-12-18
+
+### Added
+- Add a **Capture debug sample** button for each device, collecting raw input and output values, log-series metadata, and recent analog readings for download through Home Assistant diagnostics.
+- Redact common credential and identifier fields from captured samples; review diagnostics for other private information before sharing.
+
 ## 0.4.1 - 2026-10-31
 
 ### Added
