@@ -1,4 +1,11 @@
 {
+  "entity": {
+    "button": {
+      "capture_debug_sample": {
+        "name": "Capture debug sample"
+      }
+    }
+  },
   "config": {
     "flow_title": "Hydros",
     "step": {
@@ -50,4 +57,3 @@
     }
   }
 }
-

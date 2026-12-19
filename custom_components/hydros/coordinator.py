@@ -419,6 +419,7 @@ class HydrosDevice:
     device_type: str = ""
     override_metadata: list[OverrideMetadataEntry] = field(default_factory=list)
     log_series: list[LogSeriesInfo] = field(default_factory=list)
+    debug_sample: dict[str, Any] | None = None
 
     @property
     def device_info(self) -> DeviceInfo:

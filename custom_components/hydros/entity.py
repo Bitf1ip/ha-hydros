@@ -11,11 +11,14 @@ class HydrosEntity(CoordinatorEntity[HydrosStateCoordinator]):
 
     _attr_has_entity_name = True
 
-    def __init__(self, device: HydrosDevice, *, unique_id: str, name: str) -> None:
+    def __init__(
+        self, device: HydrosDevice, *, unique_id: str, name: str | None = None
+    ) -> None:
         super().__init__(device.state_coordinator)
         self._device = device
         self._attr_unique_id = unique_id
-        self._attr_name = name
+        if name is not None:
+            self._attr_name = name
 
     @property
     def device_info(self) -> DeviceInfo:
