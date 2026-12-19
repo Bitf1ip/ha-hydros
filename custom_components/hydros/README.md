@@ -45,6 +45,14 @@ Example of good usage for this integration includes: long term metrics, triggeri
 - API keys are stored in Home Assistant's config entry storage (`.storage/core.config_entries`), unencrypted like every integration's credentials, so protect your Home Assistant backups. They aren't shown in the UI, logs, or entity attributes.
 - The state-polling session is cached in `.storage/hydros.session.<device id>` so restarts don't exhaust the API's limit of 5 new sessions per hour. It's deleted when you remove the integration.
 
+### Sharing a debug sample
+
+1. Open the affected Hydros device in **Settings → Devices & services** and press **Capture debug sample** under Diagnostics. Capture each affected device separately.
+2. From the HA-Hydros integration's three-dot menu, select **Download diagnostics** and attach the downloaded JSON to your issue.
+3. Before sharing, inspect the file and remove anything private. It contains device, input and output names and raw values, device type and firmware, log-series metadata, and up to three recent analog log points per series from the last 24 hours. Home Assistant also adds system information and a list of custom integrations. Common credential and identifier fields are redacted, but arbitrary device data may contain other identifying information.
+
+The button uses the latest existing state snapshot and makes one read-only logs request; it does not start a new polling session or control the device. If the logs request fails, the notification and file say so and the state sample is still available. Samples are kept in memory until the integration reloads or Home Assistant restarts. The diagnostics download includes only devices whose button was pressed during that time.
+
 ## ⚠️ Safety Warning & Disclaimer 
 
 HA-Hydros is provided “as is” and “with all faults”, without warranty of any kind, express or implied. The author makes no representations or guarantees regarding safety, suitability, accuracy, reliability, availability, or fitness for any particular purpose.
