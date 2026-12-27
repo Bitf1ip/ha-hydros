@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
+import logging
+import re
 from typing import Any, NamedTuple
 
 from homeassistant.components.sensor import (
@@ -41,8 +43,10 @@ from homeassistant.util import dt as dt_util
 from pyhydros2 import DeviceState, units
 
 from .const import DOMAIN
-from .coordinator import HydrosDevice, HydrosDosingCoordinator
+from .coordinator import HydrosDevice, HydrosDosingCoordinator, _is_finite_number
 from .entity import HydrosEntity
+
+_LOGGER = logging.getLogger(__name__)
 
 # Best-effort cosmetic unit/device_class guess for analog inputs, since the
 # public API doesn't classify sensor purpose. (name_substring, unit, device_class)
@@ -50,6 +54,11 @@ from .entity import HydrosEntity
 # long-term statistics recorded by earlier versions stay compatible.
 _ANALOG_NAME_HINTS: tuple[tuple[str, str | None, SensorDeviceClass | None], ...] = (
     ("temp", UnitOfTemperature.CELSIUS, SensorDeviceClass.TEMPERATURE),
+    ("phosphate", "ppm", None),
+    ("calcium", "ppm", None),
+    ("magnesium", "ppm", None),
+    ("nitrate", "ppm", None),
+    ("alkalinity", "dKH", None),
     ("ph", "pH", None),
     ("orp", UnitOfElectricPotential.MILLIVOLT, None),
     ("conduct", "µS/cm", None),
@@ -147,6 +156,8 @@ def _guess_analog_unit_and_class(
     for hint, unit, device_class in _ANALOG_NAME_HINTS:
         if hint in lowered:
             return unit, device_class
+    if re.search(r"\bsal\b", lowered):
+        return "ppt", None
     return None, None
 
 
@@ -209,8 +220,11 @@ async def async_setup_entry(
         if len(power_output_names) >= 2:
             entities.append(HydrosTotalPowerSensor(device, power_output_names))
 
+        sampled_names = set(device.sampled_coordinator.names) if device.sampled_coordinator else set()
         for series in device.log_series:
-            if series.sensor_type == "analog" and series.name in state.inputs:
+            if series.sensor_type == "analog" and (
+                series.name in state.inputs or series.name in sampled_names
+            ):
                 entities.append(HydrosAnalogInputSensor(device, series.name, series.type))
             elif series.sensor_type == "enum" and series.name in state.inputs:
                 entities.append(HydrosEnumInputSensor(device, series.name))
@@ -446,19 +460,99 @@ class HydrosAnalogInputSensor(HydrosEntity, SensorEntity):
     def __init__(self, device: HydrosDevice, input_name: str, log_type: str | None = None) -> None:
         super().__init__(device, unique_id=f"{device.device_id}-{input_name}", name=input_name)
         self._input_name = input_name
+        self._warned_invalid_sample = False
+        self._state_input_seen = input_name in device.state_coordinator.data.inputs
         unit, device_class = _guess_analog_unit_and_class(input_name, log_type)
+        sampled = device.sampled_coordinator
+        if sampled is not None and input_name in sampled.names and log_type == "Sal":
+            # The public logs API specifies PSU for Sal series.
+            unit = "PSU"
         self._attr_native_unit_of_measurement = unit
         self._attr_device_class = device_class
 
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        sampled = self._device.sampled_coordinator
+        if sampled is not None and self._input_name in sampled.names:
+            self.async_on_remove(sampled.async_add_listener(self.async_write_ha_state))
+
+    def _payload(self) -> dict[str, Any]:
+        state: DeviceState = self.coordinator.data
+        if self._input_name in state.inputs:
+            self._state_input_seen = True
+        payload = state.inputs.get(self._input_name, {})
+        return payload if isinstance(payload, dict) else {}
+
+    def _state_value(self) -> Any:
+        payload = self._payload()
+        for key in ("senseValue", "probeValue"):
+            if payload.get(key) is not None:
+                return payload[key]
+        value = payload.get("value")
+        if value is None:
+            return None
+        try:
+            number = float(value) if not isinstance(value, bool) else float("nan")
+        except (TypeError, ValueError, OverflowError):
+            number = float("nan")
+        if not _is_finite_number(number):
+            if not self._warned_invalid_sample:
+                _LOGGER.warning("Invalid sampled value reported for Hydros input %s", self._input_name)
+                self._warned_invalid_sample = True
+            return None
+        self._warned_invalid_sample = False
+        return number
+
+    @property
+    def available(self) -> bool:
+        if not super().available:
+            return False
+        sampled = self._device.sampled_coordinator
+        return (
+            self._state_value() is not None
+            or sampled is None
+            or self._input_name not in sampled.names
+            or sampled.last_update_success
+        )
+
     @property
     def native_value(self) -> Any:
-        state: DeviceState = self.coordinator.data
-        payload = state.inputs.get(self._input_name, {})
-        if not isinstance(payload, dict):
+        value = self._state_value()
+        if value is not None:
+            return value
+        if self._state_input_seen:
             return None
-        # Probe inputs (pH etc.) report ``probeValue``; other analog inputs ``senseValue``.
-        value = payload.get("senseValue")
-        return value if value is not None else payload.get("probeValue")
+        sampled = self._device.sampled_coordinator
+        sample = sampled.data.get(self._input_name) if sampled and sampled.data else None
+        return sample.value if sample else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        payload = self._payload()
+        if self._state_value() is not None:
+            if payload.get("senseValue") is not None or payload.get("probeValue") is not None:
+                return None
+            timestamp = payload.get("time")
+            if not _is_finite_number(timestamp):
+                return None
+            try:
+                sample_time = datetime.fromtimestamp(timestamp, timezone.utc).isoformat()
+            except (OverflowError, OSError, ValueError):
+                return None
+            return {"sample_time": sample_time, "source": "hydros_state"}
+        if self._state_input_seen:
+            return None
+        sampled = self._device.sampled_coordinator
+        sample = sampled.data.get(self._input_name) if sampled and sampled.data else None
+        if sample is None:
+            return None
+        return {
+            "log_timestamp": datetime.fromtimestamp(
+                sample.timestamp_ms / 1000, timezone.utc
+            ).isoformat(),
+            "log_resolution": "1d",
+            "source": "hydros_log",
+        }
 
 
 class HydrosEnumInputSensor(HydrosEntity, SensorEntity):

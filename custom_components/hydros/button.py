@@ -62,7 +62,7 @@ class HydrosDebugSampleButton(HydrosEntity, ButtonEntity):
         logs_available = await async_capture_debug_sample(self._device)
         warning = (
             "" if logs_available else
-            " The recent log query failed; the sample contains state only. "
+            " Some log queries failed; the sample is incomplete. "
             "Check the Home Assistant logs and try again."
         )
         persistent_notification.async_create(

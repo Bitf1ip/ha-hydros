@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file.
 
+## 0.4.3 - 2026-12-27
+
+### Added
+- Discover analog readings available only in daily logs, including manually entered tests, and expose their latest daily-log points and timestamps. Output names are excluded.
+- Include log-series discovery at multiple resolutions in debug samples.
+- Add best-effort unit hints for common water tests and `SAL` salinity inputs.
+
+### Fixed
+- Read iV sampled inputs from the state document's `value` field and expose its test time when available.
+
+These features were inspired by [SlowANDStupid's fork](https://github.com/SlowANDStupid/ha-hydros). Thank you to SlowANDStupid for investigating and sharing the implementation.
+
 ## 0.4.2 - 2026-12-18
 
 ### Added

@@ -20,6 +20,9 @@ PLATFORMS: list[str] = ["sensor", "binary_sensor", "number", "select", "button",
 STATE_UPDATE_INTERVAL_SECONDS = 7
 DOSING_UPDATE_INTERVAL_SECONDS = 300
 AWC_EVENT_UPDATE_INTERVAL_SECONDS = 60
+SAMPLED_UPDATE_INTERVAL_SECONDS = 300
+SAMPLED_LOOKBACK_DAYS = 365
+SAMPLED_QUERY_WINDOW_DAYS = 90
 
 # -- Legacy (pre-2.0, pyhydros/MQTT) config schema ---------------------------
 # Kept only so __init__.py can recognize an old-style config entry and

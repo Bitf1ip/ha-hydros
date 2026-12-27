@@ -28,7 +28,7 @@ _REDACT = {
 
 
 async def async_capture_debug_sample(device: HydrosDevice) -> bool:
-    """Capture the current snapshot and recent analog log points."""
+    """Capture the current snapshot, recent values, and log-series discovery."""
     state = device.state_coordinator.data
     if state is None or not device.state_coordinator.last_update_success:
         raise HomeAssistantError("No current Hydros state is available to capture")
@@ -44,17 +44,23 @@ async def async_capture_debug_sample(device: HydrosDevice) -> bool:
             if key in state.raw
         }),
         "log_series": [asdict(series) for series in device.log_series],
+        "sampled_inputs": (
+            list(device.sampled_coordinator.names) if device.sampled_coordinator else []
+        ),
+        "log_series_by_resolution": {},
         "recent_analog_logs": {},
     }
     analog_names = [series.name for series in device.log_series if series.sensor_type == "analog"]
     logs_available = True
-    if analog_names:
+    for index in range(0, len(analog_names), 40):
+        batch = analog_names[index:index + 40]
+        names_filter = None if any("," in name for name in batch) else batch
         try:
             result = await device.client.query_logs(
                 int((now - timedelta(days=1)).timestamp() * 1000),
                 int(now.timestamp() * 1000),
                 resolution="10m",
-                names=analog_names,
+                names=names_filter,
             )
         except HydrosAPIError as err:
             _LOGGER.warning("Could not capture recent Hydros analog logs: %s", err)
@@ -63,7 +69,7 @@ async def async_capture_debug_sample(device: HydrosDevice) -> bool:
             )
             logs_available = False
         else:
-            sample["recent_analog_logs"] = {
+            sample["recent_analog_logs"].update({
                 name: {
                     "type": series.type,
                     "sensor_type": series.sensor_type,
@@ -73,6 +79,26 @@ async def async_capture_debug_sample(device: HydrosDevice) -> bool:
                     ],
                 }
                 for name, series in result.series.items()
+                if name in batch
+            })
+
+    for resolution, days in (("10m", 30), ("2h", 90), ("1d", 365), ("events", 90)):
+        try:
+            discovery = await device.client.discover_log_series(
+                start=int((now - timedelta(days=days)).timestamp() * 1000),
+                end=int(now.timestamp() * 1000),
+                resolution=resolution,
+            )
+        except HydrosAPIError as err:
+            _LOGGER.warning("Could not discover Hydros %s diagnostic series: %s", resolution, err)
+            sample["log_series_by_resolution"][resolution] = {
+                "error": "Discovery failed; see Home Assistant logs."
+            }
+            logs_available = False
+        else:
+            sample["log_series_by_resolution"][resolution] = {
+                "lookback_days": days,
+                "series": [asdict(series) for series in discovery.series],
             }
 
     device.debug_sample = async_redact_data(sample, _REDACT)

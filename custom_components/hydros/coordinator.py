@@ -11,12 +11,14 @@ pattern for cloud-polling integrations.
 from __future__ import annotations
 
 import logging
+import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.entity import DeviceInfo
@@ -40,6 +42,9 @@ from .const import (
     AWC_EVENT_UPDATE_INTERVAL_SECONDS,
     DOMAIN,
     DOSING_UPDATE_INTERVAL_SECONDS,
+    SAMPLED_LOOKBACK_DAYS,
+    SAMPLED_QUERY_WINDOW_DAYS,
+    SAMPLED_UPDATE_INTERVAL_SECONDS,
     STATE_UPDATE_INTERVAL_SECONDS,
 )
 
@@ -211,6 +216,114 @@ class HydrosDosingCoordinator(DataUpdateCoordinator[dict[str, float]]):
             )
         except HydrosAPIError as err:
             raise UpdateFailed(str(err)) from err
+
+
+@dataclass(frozen=True)
+class HydrosSample:
+    """A value from a daily log bucket, not an exact test timestamp."""
+
+    value: float
+    timestamp_ms: int
+
+
+class HydrosSampledCoordinator(DataUpdateCoordinator[dict[str, HydrosSample]]):
+    """Read log-only analog inputs without repeatedly scanning their full history."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        client: HydrosClient,
+        names: list[str],
+        device_name: str,
+        *,
+        config_entry: ConfigEntry | None = None,
+    ) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=config_entry,
+            name=f"Hydros {device_name} sampled inputs",
+            update_interval=timedelta(seconds=SAMPLED_UPDATE_INTERVAL_SECONDS),
+        )
+        self._client = client
+        self.names = names
+        self._last_scan_ms: int | None = None
+
+    async def _async_update_data(self) -> dict[str, HydrosSample]:
+        if not self.names:
+            return {}
+        end = int(dt_util.utcnow().timestamp() * 1000)
+        day_ms = 24 * 60 * 60 * 1000
+        oldest = max(
+            end - SAMPLED_LOOKBACK_DAYS * day_ms,
+            (self._last_scan_ms - 7 * day_ms) if self._last_scan_ms is not None else 0,
+        )
+        samples = dict(self.data or {})
+        missing = set(self.names)
+        chunk_end = end
+        try:
+            while chunk_end > oldest and missing:
+                chunk_start = max(oldest, chunk_end - SAMPLED_QUERY_WINDOW_DAYS * day_ms)
+                pending = [name for name in self.names if name in missing]
+                for index in range(0, len(pending), 100):
+                    batch = pending[index:index + 100]
+                    # The API's name filter is comma-separated and has no escaping.
+                    names_filter = None if any("," in name for name in batch) else batch
+                    result = await self._client.query_logs(
+                        chunk_start, chunk_end, resolution="1d", names=names_filter
+                    )
+                    for name in batch:
+                        series = result.series.get(name)
+                        if series is None:
+                            continue
+                        found = False
+                        for point in series.points:
+                            if len(point) < 2:
+                                continue
+                            timestamp = _parse_sample_log_timestamp(point[0])
+                            value = point[1]
+                            if (
+                                timestamp is None
+                                or not chunk_start <= timestamp < chunk_end
+                                or not _is_finite_number(value)
+                            ):
+                                continue
+                            found = True
+                            previous = samples.get(name)
+                            if previous is None or timestamp >= previous.timestamp_ms:
+                                samples[name] = HydrosSample(float(value), timestamp)
+                        if found:
+                            missing.remove(name)
+                chunk_end = chunk_start
+        except (HydrosAuthError, HydrosForbiddenError) as err:
+            raise ConfigEntryAuthFailed("Hydros rejected the device key") from err
+        except HydrosAPIError as err:
+            raise UpdateFailed(f"Could not read Hydros sampled-input logs: {err}") from err
+        self._last_scan_ms = end
+        return samples
+
+
+def _is_finite_number(value: Any) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _parse_sample_log_timestamp(value: Any) -> int | None:
+    if isinstance(value, bool) or (
+        isinstance(value, (int, float)) and not _is_finite_number(value)
+    ):
+        return None
+    try:
+        timestamp = _parse_log_timestamp(value)
+        if timestamp is not None:
+            datetime.fromtimestamp(timestamp / 1000, tz=timezone.utc)
+        return timestamp
+    except (ValueError, OverflowError, OSError):
+        return None
 
 
 @dataclass(frozen=True)
@@ -416,6 +529,7 @@ class HydrosDevice:
     state_coordinator: HydrosStateCoordinator
     dosing_coordinator: HydrosDosingCoordinator
     awc_event_coordinator: HydrosAWCEventCoordinator
+    sampled_coordinator: HydrosSampledCoordinator | None = None
     device_type: str = ""
     override_metadata: list[OverrideMetadataEntry] = field(default_factory=list)
     log_series: list[LogSeriesInfo] = field(default_factory=list)

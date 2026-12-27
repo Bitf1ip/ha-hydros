@@ -33,25 +33,28 @@ Example of good usage for this integration includes: long term metrics, triggeri
 - **Config flow**: a provider key and device key per Hydros device or collective; several devices can share one entry.
 - **Sensors**:
   - Inputs (temperature, probes, flow, triple-level float switches, etc.). Units are a best-effort guess from the input's name, since the API doesn't report them.
+  - Sampled iV readings use the state value and, when reported, a `sample_time` attribute. Analog readings found only in daily logs (such as manually entered tests) use the latest daily-log point and expose its UTC `log_timestamp`. Daily data is a coarse summary: neither the value nor timestamp is guaranteed to represent the latest individual test.
   - Output measurements (power, voltage, current, frequency) and dosing pump reservoir levels.
   - Doser totals (**Dosed Today**) from the Hydros logs API.
   - Controller health per node (bus voltage/current, temperature, boot time, Wi-Fi/SD card status, self-tests).
   - Alerts summary, firmware version, and collective status.
 - **Binary sensors**: on/off inputs (e.g. leak detectors) and a **Running** sensor per output.
 - **Controls** (need a read & write device key): output overrides (On/Off/Auto), variable output levels, operating mode, and output commands such as a doser's manual dose.
-- **Refresh**: device state every 7 seconds; dosing totals every 5 minutes.
+- **Refresh**: device state every 7 seconds; dosing totals and log-only sampled inputs every 5 minutes; AWC events every 60 seconds.
 
 ## Notes
 - API keys are stored in Home Assistant's config entry storage (`.storage/core.config_entries`), unencrypted like every integration's credentials, so protect your Home Assistant backups. They aren't shown in the UI, logs, or entity attributes.
 - The state-polling session is cached in `.storage/hydros.session.<device id>` so restarts don't exhaust the API's limit of 5 new sessions per hour. It's deleted when you remove the integration.
+- Log-only analog series are discovered at setup from up to 365 days of daily logs, excluding known outputs. Because the API does not identify their purpose, some historical series may not be manual tests. Reload the integration to discover newly added series or rescan entries added more than seven days in the past. Log-only sensors become unavailable if their log refresh fails; a retained reading may be old, so check `log_timestamp`.
+- Water-test units are best-effort guesses. The corrected phosphate, alkalinity, calcium, magnesium, nitrate, and `SAL` guesses may change the unit of existing entities; review affected Home Assistant statistics after upgrading.
 
 ### Sharing a debug sample
 
 1. Open the affected Hydros device in **Settings → Devices & services** and press **Capture debug sample** under Diagnostics. Capture each affected device separately.
 2. From the HA-Hydros integration's three-dot menu, select **Download diagnostics** and attach the downloaded JSON to your issue.
-3. Before sharing, inspect the file and remove anything private. It contains device, input and output names and raw values, device type and firmware, log-series metadata, and up to three recent analog log points per series from the last 24 hours. Home Assistant also adds system information and a list of custom integrations. Common credential and identifier fields are redacted, but arbitrary device data may contain other identifying information.
+3. Before sharing, inspect the file and remove anything private. It contains device, input and output names and raw values, device type and firmware, log-series metadata at several resolutions, and up to three recent analog log points per series from the last 24 hours. Home Assistant also adds system information and a list of custom integrations. Common credential and identifier fields are redacted, but arbitrary device data may contain other identifying information.
 
-The button uses the latest existing state snapshot and makes one read-only logs request; it does not start a new polling session or control the device. If the logs request fails, the notification and file say so and the state sample is still available. Samples are kept in memory until the integration reloads or Home Assistant restarts. The diagnostics download includes only devices whose button was pressed during that time.
+The button uses the latest existing state snapshot and makes read-only log and log-series discovery requests; it does not start a new polling session or control the device. If a request fails, the notification and file say so and the state sample is still available. Samples are kept in memory until the integration reloads or Home Assistant restarts. The diagnostics download includes only devices whose button was pressed during that time.
 
 ## ⚠️ Safety Warning & Disclaimer 
 
