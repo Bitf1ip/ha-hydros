@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## 0.4.4 - 2026-12-29
+
+### Fixed
+- Guess ppm rather than pH for phosphate test inputs abbreviated as "Phos".
+
 ## 0.4.3 - 2026-12-27
 
 ### Added

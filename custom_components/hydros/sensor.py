@@ -54,7 +54,7 @@ _LOGGER = logging.getLogger(__name__)
 # long-term statistics recorded by earlier versions stay compatible.
 _ANALOG_NAME_HINTS: tuple[tuple[str, str | None, SensorDeviceClass | None], ...] = (
     ("temp", UnitOfTemperature.CELSIUS, SensorDeviceClass.TEMPERATURE),
-    ("phosphate", "ppm", None),
+    ("phos", "ppm", None),
     ("calcium", "ppm", None),
     ("magnesium", "ppm", None),
     ("nitrate", "ppm", None),

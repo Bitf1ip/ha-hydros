@@ -49,7 +49,7 @@ Example of good usage for this integration includes: long term metrics, triggeri
 - API keys are stored in Home Assistant's config entry storage (`.storage/core.config_entries`), unencrypted like every integration's credentials, so protect your Home Assistant backups. They aren't shown in the UI, logs, or entity attributes.
 - The state-polling session is cached in `.storage/hydros.session.<device id>` so restarts don't exhaust the API's limit of 5 new sessions per hour. It's deleted when you remove the integration.
 - Log-only analog series are discovered at setup from up to 365 days of daily logs, excluding known outputs. Because the API does not identify their purpose, some historical series may not be manual tests. Reload the integration to discover newly added series or rescan entries added more than seven days in the past. Log-only sensors become unavailable if their log refresh fails; a retained reading may be old, so check `log_timestamp`.
-- Water-test units are best-effort guesses. The corrected phosphate, alkalinity, calcium, magnesium, nitrate, and `SAL` guesses may change the unit of existing entities; review affected Home Assistant statistics after upgrading.
+- Water-test units are best-effort guesses. The corrected phosphate (including `Phos`), alkalinity, calcium, magnesium, nitrate, and `SAL` guesses may change the unit of existing entities; review affected Home Assistant statistics after upgrading.
 
 ### Sharing a debug sample
 
