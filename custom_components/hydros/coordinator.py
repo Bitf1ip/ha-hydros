@@ -16,7 +16,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, TypedDict
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -519,6 +519,13 @@ def override_unique_key(entries: list[OverrideMetadataEntry], key: str, name: st
     return key
 
 
+class _HydrosDeviceInfoFields(TypedDict):
+    identifiers: set[tuple[str, str]]
+    name: str
+    manufacturer: str
+    model: str | None
+
+
 @dataclass
 class HydrosDevice:
     """Bundles everything a platform needs to build entities for one device."""
@@ -536,13 +543,17 @@ class HydrosDevice:
     debug_sample: dict[str, Any] | None = None
 
     @property
+    def device_info_fields(self) -> _HydrosDeviceInfoFields:
+        return {
+            "identifiers": {(DOMAIN, self.device_id)},
+            "name": self.name,
+            "manufacturer": "CoralVue Hydros",
+            "model": self.device_type or None,
+        }
+
+    @property
     def device_info(self) -> DeviceInfo:
-        return DeviceInfo(
-            identifiers={(DOMAIN, self.device_id)},
-            name=self.name,
-            manufacturer="CoralVue Hydros",
-            model=self.device_type or None,
-        )
+        return DeviceInfo(**self.device_info_fields)
 
     def unique_key(self, key: str, name: str) -> str:
         return override_unique_key(self.override_metadata, key, name)

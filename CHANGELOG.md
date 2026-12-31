@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## 0.4.5 - 2026-12-30
+
+### Fixed
+- Avoid deprecated Home Assistant `DeviceInfo` unpacking when registering controller devices, while retaining compatibility with older supported Home Assistant versions.
+
 ## 0.4.4 - 2026-12-29
 
 ### Fixed

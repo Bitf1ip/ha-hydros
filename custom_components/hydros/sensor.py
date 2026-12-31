@@ -184,7 +184,7 @@ async def async_setup_entry(
                 continue
             # via_device_id needs the parent's registry id, so register it first.
             parent_id = dr.async_get(hass).async_get_or_create(
-                config_entry_id=entry.entry_id, **device.device_info
+                config_entry_id=entry.entry_id, **device.device_info_fields
             ).id
             for field in _CONTROLLER_FIELDS:
                 if _dig(node, field.path) is not None:
